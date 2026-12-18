@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1f24">
+<title>現場量圖 DWG</title>
+<meta name="claude:search" content="A mobile DWG and DXF drawing viewer for on-site checks. Open a CAD file, pinch to zoom, toggle layers, tap two points to measure a distance and compare it with the measured value on site. Dark CAD-style canvas with a bottom toolbar.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root { --bg:#111418; --panel:#1b1f24; --line:#2c323a; --fg:#e8eaed; --mut:#9aa3ad; --acc:#ff9800; --ok:#34c759; --bad:#ff453a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family: system-ui, -apple-system, "Noto Sans TC", "Microsoft JhengHei", sans-serif; overflow:hidden; overscroll-behavior:none; }
+  button { font: inherit; color: inherit; background: #2a3038; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  button.pri { background: var(--acc); color:#111; border-color: var(--acc); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  input, select { font: inherit; color: var(--fg); background:#0d1014; border:1px solid var(--line); border-radius:8px; padding:8px; width:100%; }
+  #top { position:fixed; left:0; right:0; top:0; height:calc(48px + env(safe-area-inset-top)); padding-top:env(safe-area-inset-top); display:flex; align-items:center; gap:8px; padding-left:8px; padding-right:8px; background:var(--panel); border-bottom:1px solid var(--line); z-index:10; }
+  #top .title { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+  #top button { padding:6px 10px; }
+  #cv { position:fixed; left:0; top:calc(48px + env(safe-area-inset-top)); width:100vw; height:calc(100% - 48px - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); touch-action:none; display:block; }
+  #bar { position:fixed; left:0; right:0; bottom:0; height:calc(64px + env(safe-area-inset-bottom)); padding-bottom:env(safe-area-inset-bottom); display:flex; background:var(--panel); border-top:1px solid var(--line); z-index:10; }
+  #bar button { flex:1; border:0; border-radius:0; background:transparent; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:12px; color:var(--mut); }
+  #bar button .ic { font-size:22px; line-height:1; }
+  #bar button.on { color: var(--acc); }
+  #mbar { position:fixed; left:8px; right:8px; bottom:calc(72px + env(safe-area-inset-bottom)); display:none; gap:6px; z-index:9; justify-content:center; flex-wrap:wrap; }
+  #mbar.show { display:flex; }
+  #mbar button { background:rgba(27,31,36,.92); font-size:13px; padding:7px 10px; }
+  #mbar button.on { border-color:var(--acc); color:var(--acc); }
+  #hint { position:fixed; left:50%; transform:translateX(-50%); top:calc(56px + env(safe-area-inset-top)); background:rgba(0,0,0,.7); padding:6px 12px; border-radius:16px; font-size:13px; z-index:9; pointer-events:none; display:none; white-space:nowrap; }
+  #loupe { position:fixed; width:130px; height:130px; border-radius:50%; border:2px solid var(--acc); pointer-events:none; display:none; z-index:12; box-shadow:0 4px 16px rgba(0,0,0,.5); }
+  .sheet { position:fixed; left:0; right:0; bottom:0; max-height:75%; background:var(--panel); border-top-left-radius:16px; border-top-right-radius:16px; border-top:1px solid var(--line); z-index:20; display:none; flex-direction:column; padding-bottom:env(safe-area-inset-bottom); }
+  .sheet.show { display:flex; }
+  .sheet header { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--line); }
+  .sheet header h3 { margin:0; flex:1; font-size:16px; }
+  .sheet .body { overflow:auto; padding:8px 14px 14px; }
+  .row { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .row .sw { width:14px; height:14px; border-radius:3px; flex:none; border:1px solid #555; }
+  .row .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .ct { color:var(--mut); font-size:12px; }
+  .row input[type=checkbox] { width:22px; height:22px; flex:none; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; padding:10px 0; }
+  .mut { color:var(--mut); font-size:13px; }
+  #shade { position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:19; display:none; }
+  #shade.show { display:block; }
+  #dlg { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:min(92vw,380px); background:var(--panel); border:1px solid var(--line); border-radius:16px; z-index:30; padding:16px; display:none; }
+  #dlg.show { display:block; }
+  #dlg h3 { margin:0 0 10px; font-size:17px; }
+  #dlg label { display:block; margin:10px 0 4px; font-size:13px; color:var(--mut); }
+  #dlg .big { font-size:26px; font-weight:700; }
+  #dlg .diff { font-size:15px; margin-top:6px; min-height:20px; }
+  #start { position:fixed; inset:0; top:calc(48px + env(safe-area-inset-top)); bottom:calc(64px + env(safe-area-inset-bottom)); overflow:auto; padding:24px 18px; z-index:5; background:var(--bg); }
+  #start h2 { margin:8px 0 6px; font-size:20px; }
+  #start .open { width:100%; padding:18px; font-size:18px; margin:14px 0; }
+  #start .rec { width:100%; text-align:left; margin:6px 0; display:flex; justify-content:space-between; gap:8px; }
+  #busy { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:40; display:none; align-items:center; justify-content:center; flex-direction:column; gap:12px; }
+  #busy.show { display:flex; }
+  .spin { width:42px; height:42px; border:4px solid #444; border-top-color:var(--acc); border-radius:50%; animation:sp 1s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  table.ms { width:100%; border-collapse:collapse; font-size:14px; }
+  table.ms td, table.ms th { padding:9px 4px; border-bottom:1px solid var(--line); text-align:right; }
+  table.ms td:first-child, table.ms th:first-child { text-align:left; }
+  table.ms td.note { text-align:left; color:var(--mut); max-width:90px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #toast { position:fixed; left:50%; bottom:calc(130px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#333; padding:8px 14px; border-radius:10px; z-index:50; display:none; font-size:14px; max-width:90vw; }
+</style>
+</head>
+<body>
+<div id="top">
+  <button id="bOpen" title="開啟檔案">📂 開啟</button>
+  <div class="title" id="title">現場量圖 DWG</div>
+  <button id="bSet" title="設定">⚙</button>
+</div>
+
+<canvas id="cv"></canvas>
+<canvas id="loupe" width="260" height="260"></canvas>
+<div id="hint"></div>
+
+<div id="start">
+  <h2>現場量圖</h2>
+  <div class="mut">在手機上開啟 DWG / DXF 圖檔、量尺寸，並和現場實測值比對。</div>
+  <button class="open pri" id="bOpen2">📂 開啟 DWG / DXF 檔</button>
+  <button class="open" id="bSample">試開範例圖</button>
+  <div id="recent"></div>
+  <p class="mut" style="margin-top:24px">提示：從 LINE、Email 或檔案管理員用「分享」把 DWG 傳給本程式也能開啟（需先安裝到主畫面）。</p>
+</div>
+
+<div id="mbar">
+  <button data-mm="aligned" class="on">↗ 對齊</button>
+  <button data-mm="horizontal">↔ 水平</button>
+  <button data-mm="vertical">↕ 垂直</button>
+  <button id="bSnap" class="on">🧲 鎖點</button>
+  <button id="bUndoPt">取消</button>
+</div>
+
+<div id="bar">
+  <button id="tView" class="on"><span class="ic">✋</span>移動</button>
+  <button id="tMeasure"><span class="ic">📏</span>量尺寸</button>
+  <button id="tLayers"><span class="ic">🗂</span>圖層</button>
+  <button id="tList"><span class="ic">📋</span>標註清單</button>
+  <button id="tFit"><span class="ic">⛶</span>全圖</button>
+</div>
+
+<div id="shade"></div>
+
+<div class="sheet" id="sLayers">
+  <header><h3>圖層</h3><button id="lAllOn">全開</button><button id="lAllOff">全關</button><button data-close>完成</button></header>
+  <div class="body" id="layerList"></div>
+</div>
+
+<div class="sheet" id="sList">
+  <header><h3>標註清單</h3><button data-close>完成</button></header>
+  <div class="body">
+    <div id="msTable"></div>
+    <div class="btns">
+      <button id="eCsv">匯出表格 (CSV)</button>
+      <button id="eDxf">匯出標註 (DXF)</button>
+      <button id="ePng">匯出目前畫面 (PNG)</button>
+      <button id="eClear" class="danger">全部刪除</button>
+    </div>
+    <div class="mut">DXF 只含你拉的標註（圖層「現場標註」），座標與原圖相同，可在電腦用「插入/貼附」疊回原圖。</div>
+  </div>
+</div>
+
+<div class="sheet" id="sSet">
+  <header><h3>設定</h3><button data-close>完成</button></header>
+  <div class="body">
+    <label class="mut">1 個圖面單位 = 幾 mm（依圖檔單位自動判斷，可修改）</label>
+    <input id="sUnit" type="number" inputmode="decimal" step="any">
+    <label class="mut" style="display:block;margin-top:12px">容許誤差 (mm)：差值在此範圍內顯示綠色，超過顯示紅色</label>
+    <input id="sTol" type="number" inputmode="decimal" step="any">
+    <label class="mut" style="display:block;margin-top:12px">顯示小數位數</label>
+    <select id="sDec"><option value="0">0（例如 1250）</option><option value="1">1（例如 1250.4）</option><option value="2">2</option></select>
+    <label class="mut" style="display:block;margin-top:12px">背景</label>
+    <select id="sBg"><option value="dark">深色（像 AutoCAD）</option><option value="light">白色（陽光下較清楚）</option></select>
+    <div class="row" style="border:0"><input type="checkbox" id="sText"><span class="nm">顯示圖面文字</span></div>
+    <div class="row" style="border:0"><input type="checkbox" id="sThick"><span class="nm">線條加粗（陽光下較清楚）</span></div>
+    <p class="mut" id="sInfo"></p>
+    <p class="mut">本程式使用 LibreDWG（GPL-3.0 授權）解析 DWG。<a href="lib/COPYING.txt" style="color:var(--acc)">授權條款</a></p>
+  </div>
+</div>
+
+<div id="dlg">
+  <h3 id="dTitle">標註</h3>
+  <div class="mut" id="dKind"></div>
+  <div class="big" id="dVal"></div>
+  <label>現場實測值 (mm)</label>
+  <input id="dAct" type="number" inputmode="decimal" step="any" placeholder="輸入捲尺 / 雷射量到的數字">
+  <div class="diff" id="dDiff"></div>
+  <label>備註</label>
+  <input id="dNote" type="text" placeholder="例如：客廳窗寬">
+  <div class="btns" style="justify-content:flex-end">
+    <button id="dDel" class="danger" style="margin-right:auto">刪除</button>
+    <button id="dCancel">取消</button>
+    <button id="dOk" class="pri">儲存</button>
+  </div>
+</div>
+
+<div id="busy"><div class="spin"></div><div id="busyTxt">處理中…</div></div>
+<div id="toast"></div>
+<input type="file" id="file" style="display:none">
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
