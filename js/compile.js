@@ -45,8 +45,9 @@ export function compile(db) {
   const layerIdx = new Map();
   for (const L of db.tables?.LAYER?.entries || []) {
     const ci = L.colorIndex ?? 7;
+    // libredwg-web：colorIndex 1~255 為色號；256 時 color 才是真彩色（預設 0xffffff）
     const aci = Math.abs(ci);
-    const color = aci === 7 ? WHITE7 : (L.color != null && L.color > 0 && L.color <= 0xffffff ? L.color : aciColor(aci));
+    const color = aci >= 1 && aci <= 255 ? aciColor(aci) : (L.color != null && L.color !== 0xffffff ? L.color : WHITE7);
     layerIdx.set(L.name, layers.length);
     layers.push({ name: L.name, color, on: !(L.off || ci < 0 || L.frozen), count: 0 });
   }

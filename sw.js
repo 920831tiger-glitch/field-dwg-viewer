@@ -1,5 +1,5 @@
 // 離線快取 + 接收從其他 App 分享進來的檔案
-const VER = 'v2';
+const VER = 'v3';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'js/app.js', 'js/store.js', 'js/export.js', 'js/worker.js', 'js/compile.js',
   'lib/dist/libredwg-web.js', 'lib/wasm/libredwg-web.js', 'lib/wasm/libredwg-web.wasm', 'icons/icon-192.png', 'icons/icon-512.png', 'samples/example_2018.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VER).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
