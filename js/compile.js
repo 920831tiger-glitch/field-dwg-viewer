@@ -404,7 +404,7 @@ export function compile(db) {
             const im = mul(m, insertMatrix(e, blk?.basePoint, i * (e.columnSpacing || 0), j * (e.rowSpacing || 0)));
             drawBlock(blk, im, np, depth);
           }
-          snap(m, e.insertionPoint.x, e.insertionPoint.y, 4);
+          snap(m, e.insertionPoint.x, e.insertionPoint.y, 6);
           for (const a of e.attribs || []) draw(a, m, parent, depth + 1);
           break;
         }

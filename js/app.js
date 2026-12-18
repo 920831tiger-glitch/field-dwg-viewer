@@ -17,7 +17,7 @@ const S = {
   pending: null,      // 第一點
   hover: null,        // 目前瞄準點 {x,y,type}
   dims: [],
-  settings: { unit: 1, tol: 5, dec: 0, bg: 'dark', text: true, thick: false },
+  settings: { unit: 1, tol: 5, dec: 0, bg: 'dark', text: true, thick: false, osnap: {} },
   editing: null,
 };
 const DPR = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -154,6 +154,13 @@ function buildSnapIndex(doc) {
   doc.sidx = { cell, grid, sgrid, longSegs, key };
 }
 
+// 鎖點種類（同 CAD 的 OSNAP）
+const SNAP_TYPES = [
+  { t: 1, name: '端點' }, { t: 2, name: '中點' }, { t: 3, name: '圓心' }, { t: 4, name: '四分點' },
+  { t: 7, name: '交點' }, { t: 8, name: '垂直（垂足）' }, { t: 6, name: '插入點' }, { t: 5, name: '最近點（線上任一點）' },
+];
+function snapEnabled(t) { return S.settings.osnap[t] !== false; }
+
 function findSnap(wx, wy, rWorld) {
   const d = S.doc; if (!d || !S.snapOn) return null;
   const { cell, grid, sgrid, longSegs, key } = d.sidx;
@@ -161,32 +168,60 @@ function findSnap(wx, wy, rWorld) {
   if (n > 12) return null; // 縮得太小時不鎖點（太密）
   const cx = Math.floor(wx / cell), cy = Math.floor(wy / cell);
   let best = null, bd = rWorld * rWorld;
+  const consider = (x, y, type) => { const dd = (x - wx) ** 2 + (y - wy) ** 2; if (dd < bd) { bd = dd; best = { x, y, type }; } };
   const sn = d.snaps;
   for (let ix = cx - n; ix <= cx + n; ix++) for (let iy = cy - n; iy <= cy + n; iy++) {
     const a = grid.get(key(ix, iy)); if (!a) continue;
-    for (const i of a) {
-      if (!layerOnForPoint(i)) continue;
-      const dx = sn[i] - wx, dy = sn[i + 1] - wy, dd = dx * dx + dy * dy;
-      if (dd < bd) { bd = dd; best = { x: sn[i], y: sn[i + 1], type: sn[i + 2] }; }
-    }
+    for (const i of a) if (snapEnabled(sn[i + 2])) consider(sn[i], sn[i + 1], sn[i + 2]);
   }
-  if (best) return best;
-  // 線上最近點（半徑縮小一半）
-  const r2 = rWorld * 0.6; bd = r2 * r2;
-  const sg = d.segs; const seen = new Set();
-  const test = (i) => {
+  // 附近的線段
+  const sg = d.segs, near = [], seen = new Set();
+  const add = (i) => {
     if (seen.has(i)) return; seen.add(i);
     const x0 = sg[i], y0 = sg[i + 1], x1 = sg[i + 2], y1 = sg[i + 3];
     const vx = x1 - x0, vy = y1 - y0, L = vx * vx + vy * vy;
     let t = L ? ((wx - x0) * vx + (wy - y0) * vy) / L : 0; t = Math.max(0, Math.min(1, t));
-    const px = x0 + vx * t, py = y0 + vy * t, dd = (px - wx) ** 2 + (py - wy) ** 2;
-    if (dd < bd) { bd = dd; best = { x: px, y: py, type: 5 }; }
+    if ((x0 + vx * t - wx) ** 2 + (y0 + vy * t - wy) ** 2 <= rWorld * rWorld) near.push(i);
   };
-  const m = Math.max(1, Math.ceil(r2 / cell));
-  for (let ix = cx - m; ix <= cx + m; ix++) for (let iy = cy - m; iy <= cy + m; iy++) {
-    const a = sgrid.get(key(ix, iy)); if (a) for (const i of a) test(i);
+  for (let ix = cx - n; ix <= cx + n; ix++) for (let iy = cy - n; iy <= cy + n; iy++) {
+    const a = sgrid.get(key(ix, iy)); if (a) for (const i of a) add(i);
   }
-  for (const i of longSegs) test(i);
+  for (const i of longSegs) add(i);
+  // 交點
+  if (snapEnabled(7) && near.length > 1) {
+    const lim = Math.min(near.length, 150);
+    for (let a = 0; a < lim; a++) for (let b = a + 1; b < lim; b++) {
+      const i = near[a], j = near[b];
+      const x1 = sg[i], y1 = sg[i + 1], x2 = sg[i + 2], y2 = sg[i + 3], x3 = sg[j], y3 = sg[j + 1], x4 = sg[j + 2], y4 = sg[j + 3];
+      const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4); if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den, u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
+      const e = 1e-9;
+      if (t < -e || t > 1 + e || u < -e || u > 1 + e) continue;
+      // 同一條折線相鄰線段的接點就是端點，不算交點
+      const px = x1 + t * (x2 - x1), py = y1 + t * (y2 - y1);
+      const isJoint = (t < 1e-6 || t > 1 - 1e-6) && (u < 1e-6 || u > 1 - 1e-6);
+      consider(px, py, isJoint ? 1 : 7);
+    }
+  }
+  // 垂足（需要已定第 1 點）
+  if (snapEnabled(8) && S.pending) {
+    const P = S.pending;
+    for (const i of near) {
+      const x0 = sg[i], y0 = sg[i + 1], vx = sg[i + 2] - x0, vy = sg[i + 3] - y0, L = vx * vx + vy * vy; if (!L) continue;
+      const t = ((P.x - x0) * vx + (P.y - y0) * vy) / L; if (t < 0 || t > 1) continue;
+      consider(x0 + vx * t, y0 + vy * t, 8);
+    }
+  }
+  if (best) return best;
+  // 最近點（線上任一點）
+  if (snapEnabled(5)) {
+    bd = (rWorld * 0.6) ** 2;
+    for (const i of near) {
+      const x0 = sg[i], y0 = sg[i + 1], vx = sg[i + 2] - x0, vy = sg[i + 3] - y0, L = vx * vx + vy * vy;
+      let t = L ? ((wx - x0) * vx + (wy - y0) * vy) / L : 0; t = Math.max(0, Math.min(1, t));
+      consider(x0 + vx * t, y0 + vy * t, 5);
+    }
+  }
   return best;
 }
 function layerOnForPoint() { return true; }
@@ -345,8 +380,13 @@ function snapMark(x, y, type) {
   else if (type === 2) { ctx.moveTo(x, y - 8); ctx.lineTo(x + 8, y + 6); ctx.lineTo(x - 8, y + 6); ctx.closePath(); }
   else if (type === 3) ctx.arc(x, y, 8, 0, Math.PI * 2);
   else if (type === 4) { ctx.moveTo(x, y - 8); ctx.lineTo(x + 8, y); ctx.lineTo(x, y + 8); ctx.lineTo(x - 8, y); ctx.closePath(); }
-  else { ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); }
+  else if (type === 6) { ctx.rect(x - 8, y - 8, 9, 9); ctx.rect(x - 1, y - 1, 9, 9); }
+  else if (type === 7) { ctx.moveTo(x - 8, y - 8); ctx.lineTo(x + 8, y + 8); ctx.moveTo(x + 8, y - 8); ctx.lineTo(x - 8, y + 8); }
+  else if (type === 8) { ctx.moveTo(x - 8, y + 7); ctx.lineTo(x + 8, y + 7); ctx.moveTo(x - 8, y + 7); ctx.lineTo(x - 8, y - 9); ctx.moveTo(x - 8, y); ctx.lineTo(x - 1, y); ctx.lineTo(x - 1, y + 7); }
+  else { ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.lineTo(x + 7, y + 7); ctx.closePath(); }
   ctx.stroke();
+  const nm = SNAP_TYPES.find((k) => k.t === type)?.name.replace(/（.*/, '');
+  if (nm) { ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = '#00e5ff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(nm, x + 12, y - 12); }
 }
 function drawDim(dm, num, live) {
   const { p1, p2 } = dimGeom(dm);
@@ -511,7 +551,20 @@ $('tList').onclick = () => { renderList(); openSheet('sList'); };
 document.querySelectorAll('#mbar [data-mm]').forEach((b) => b.onclick = () => {
   S.mMode = b.dataset.mm; document.querySelectorAll('#mbar [data-mm]').forEach((x) => x.classList.toggle('on', x === b)); requestFull();
 });
-$('bSnap').onclick = () => { S.snapOn = !S.snapOn; $('bSnap').classList.toggle('on', S.snapOn); toast(S.snapOn ? '鎖點：開（自動吸附端點、中點、圓心、線上）' : '鎖點：關'); };
+$('bSnap').onclick = () => { renderSnapList(); openSheet('sSnap'); };
+function renderSnapList() {
+  const el = $('snapList'); el.innerHTML = '';
+  const mk = (label, checked, onchange, bold) => {
+    const row = document.createElement('label'); row.className = 'row';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.onchange = () => onchange(cb.checked);
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; if (bold) nm.style.fontWeight = '700';
+    row.append(cb, nm); el.appendChild(row); return cb;
+  };
+  mk('鎖點總開關', S.snapOn, (v) => { S.snapOn = v; $('bSnap').classList.toggle('on', v); }, true);
+  for (const k of SNAP_TYPES) mk(k.name, snapEnabled(k.t), (v) => { S.settings.osnap[k.t] = v; saveSettings(); });
+}
+$('snapAll').onclick = () => { SNAP_TYPES.forEach((k) => (S.settings.osnap[k.t] = true)); saveSettings(); renderSnapList(); };
+$('snapNone').onclick = () => { SNAP_TYPES.forEach((k) => (S.settings.osnap[k.t] = false)); saveSettings(); renderSnapList(); };
 $('bUndoPt').onclick = () => { if (S.pending) { S.pending = null; hint('點第 1 點開始量'); requestFull(); } else setMode('view'); };
 
 // ---------- 圖層 ----------
@@ -627,7 +680,7 @@ async function shareFile(data, name, type) {
 }
 
 // ---------- 設定 ----------
-function loadSettings() { try { Object.assign(S.settings, JSON.parse(localStorage.getItem('dwg-settings') || '{}')); } catch (e) { /* */ } }
+function loadSettings() { try { Object.assign(S.settings, JSON.parse(localStorage.getItem('dwg-settings') || '{}')); } catch (e) { /* */ } S.settings.osnap = S.settings.osnap || {}; }
 function saveSettings() { const { unit, ...rest } = S.settings; localStorage.setItem('dwg-settings', JSON.stringify(rest)); }
 $('bSet').onclick = () => {
   $('sUnit').value = S.settings.unit; $('sTol').value = S.settings.tol; $('sDec').value = S.settings.dec;
