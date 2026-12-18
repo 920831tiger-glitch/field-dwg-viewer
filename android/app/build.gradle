@@ -6,8 +6,8 @@ android {
         applicationId 'tw.fielddwg.viewer'
         minSdk 26
         targetSdk 35
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName("1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0'))
     }
     signingConfigs {
         // 自用側載的固定簽章（非機密；讓每次更新可直接覆蓋安裝）
