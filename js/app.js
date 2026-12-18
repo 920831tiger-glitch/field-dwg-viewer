@@ -614,6 +614,10 @@ $('eClear').onclick = () => { if (confirm('確定刪除這張圖的所有標註�
 
 async function shareFile(data, name, type) {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (window.AndroidBridge) { // Android App 版：交給系統的分享/儲存
+    const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
+    window.AndroidBridge.shareFile(name, type, b64); return;
+  }
   const file = new File([blob], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
@@ -658,9 +662,25 @@ if ('launchQueue' in window) {
   window.launchQueue.setConsumer(async (p) => { const h = p.files?.[0]; if (!h) return; const f = await h.getFile(); openBytes(f.name, await f.arrayBuffer()); });
 }
 
+// Android App 版：從「開啟方式」或「分享」收到的檔案
+window.__onNativeFile = () => {
+  const B = window.AndroidBridge; if (!B) return;
+  const name = B.takeFileName(), b64 = B.takeFileData(); if (!b64) return;
+  const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  closeSheets(); closeDlg(); openBytes(name || 'drawing.dwg', u.buffer);
+};
+// Android 返回鍵：先關對話框/面板，再取消量測，最後才離開
+window.__onBack = () => {
+  if ($('dlg').classList.contains('show')) { closeDlg(); return true; }
+  if (document.querySelector('.sheet.show')) { closeSheets(); return true; }
+  if (S.mode === 'measure') { setMode('view'); return true; }
+  return false;
+};
+
 loadSettings();
 resize();
 renderRecent();
 checkShared();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (window.AndroidBridge) window.__onNativeFile();
+else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.__S = S; // 除錯用

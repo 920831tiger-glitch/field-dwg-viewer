@@ -1,0 +1,30 @@
+name: 打包 Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - name: 複製網頁程式到 App
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp -r index.html manifest.webmanifest js lib icons samples android/app/src/main/assets/www/
+      - name: 打包
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+      - name: 發佈到 Releases（固定網址下載）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk field-dwg-viewer.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest field-dwg-viewer.apk --title "最新版 APK（第 ${{ github.run_number }} 版）" --notes "手機用 Chrome 打開本頁，下載 field-dwg-viewer.apk 安裝。" --latest

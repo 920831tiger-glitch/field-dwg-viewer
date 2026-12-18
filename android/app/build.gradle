@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'tw.fielddwg.viewer'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'tw.fielddwg.viewer'
+        minSdk 26
+        targetSdk 35
+        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+    signingConfigs {
+        // 自用側載的固定簽章（非機密；讓每次更新可直接覆蓋安裝）
+        shared { storeFile file('sideload.keystore'); storePassword 'fielddwg'; keyAlias 'fielddwg'; keyPassword 'fielddwg' }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.shared } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress += ['wasm'] }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}
